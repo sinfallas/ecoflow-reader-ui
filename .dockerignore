@@ -2,6 +2,21 @@
 node_modules/
 dist/
 dist-ssr/
+coverage/
+reports/
+lhci-reports/
+psi-reports/
+target/
+
+# Secretos, entornos y artefactos IA/AST
+.env
+.env.*
+!.env.example
+graphify-out/
+.agents/
+.qa-11x.json
+AGENTS.md
+certs/
 
 # Control de versiones y editores
 .git/
@@ -12,19 +27,41 @@ dist-ssr/
 # Cachés temporales
 .vite/
 .vite-temp/
+.stryker-tmp/
+.trivycache/
 *.log
+*.tsbuildinfo
 npm-debug.log*
+pnpm-debug.log*
 
-# Documentación y scripts de host (no se necesitan en la imagen)
+# Documentación, gobernanza y scripts de host
 README.md
 CONTRIBUTING.md
 TESTING.md
-changelog
-limpieza.sh
-docker-compose.yml
+CHANGELOG.md
+SECURITY.md
+ROADMAP.md
+LICENSE
+Makefile
+lefthook.yml
+instalar-hooks.sh
+scripts/
+docs/
+architecture/
+docker-compose*.yml
 
-# Playwright y Pruebas E2E
+# Pruebas unitarias, BDD y Playwright E2E
 playwright-report/
 test-results/
+blob-report/
 e2e/
+test/
+tests/
+**/*.spec.ts
+**/*.unit.ts
+**/*.test.ts
 playwright.config.ts
+vitest.config.ts
+vitest.setup.ts
+stryker.conf.json
+lighthouserc.cjs

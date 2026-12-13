@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+name: QA-11X Enterprise PR Gate (ecoflow-reader-ui)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qa-11x-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qa-11x:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Run QA-11X Lint, Typecheck and Format Check (Rule Zero)
+        run: make qa-lint
+
+      - name: Run QA-11X Zero Orphan UI Components Gate
+        run: make qa-orphans
+
+      - name: Run QA-11X Unit Tests (>= 95% Coverage)
+        run: make qa-unit
+
+      - name: Run QA-11X Security Infrastructure & Secrets Audit
+        run: |
+          ./scripts/verificar-secretos.sh
+          ./scripts/auditar-infra.sh

@@ -1,161 +1,213 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
-import api from './services/api'
-import type { DevicesResponse } from './types/ecoflow'
+  // SPDX-License-Identifier: MIT
+  import { onMounted, onUnmounted, ref } from 'vue';
+  import AdminStatusPanel from './components/AdminStatusPanel.vue';
+  import DeviceCard from './components/DeviceCard.vue';
+  import DeviceDetailModal from './components/DeviceDetailModal.vue';
+  import LoginView from './components/LoginView.vue';
+  import { useAuth } from './composables/useAuth';
+  import { useTelemetry } from './composables/useTelemetry';
 
-const telemetria = ref<DevicesResponse | null>(null)
-const loading = ref(true)
-const error = ref<string | null>(null)
-let pollingInterval: number | undefined
+  const auth = useAuth();
+  const telemetryState = useTelemetry({
+    onUnauthorized: () => {
+      selectedSerialNumber.value = null;
+      showAdminPanel.value = false;
+      auth.clearSession();
+    },
+  });
 
-const fetchTelemetria = async () => {
-  try {
-    const data = await api.getDevices()
-    telemetria.value = data
-    error.value = null
-  } catch (err: any) {
-    error.value = err.message || 'Error al conectar con la API'
-  } finally {
-    loading.value = false
-  }
-}
+  const selectedSerialNumber = ref<string | null>(null);
+  const showAdminPanel = ref(false);
+  let sessionController: AbortController | null = null;
 
-onMounted(() => {
-  // Carga inicial
-  fetchTelemetria()
-  // Refrescar en segundo plano cada 10 segundos
-  pollingInterval = setInterval(fetchTelemetria, 10000)
-})
+  const handleLogin = async (username: string, password: string): Promise<void> => {
+    const ok = await auth.signIn(username, password);
+    if (ok) {
+      telemetryState.startPolling();
+    }
+  };
 
-onUnmounted(() => {
-  if (pollingInterval) clearInterval(pollingInterval)
-})
+  const handleLogout = async (): Promise<void> => {
+    selectedSerialNumber.value = null;
+    showAdminPanel.value = false;
+    telemetryState.reset();
+    await auth.signOut();
+  };
+
+  const handleManualRefresh = (): void => {
+    void telemetryState.fetchNow(auth.isAdmin.value);
+  };
+
+  onMounted(() => {
+    sessionController = new AbortController();
+    void auth.checkSession(sessionController.signal).then(() => {
+      if (auth.isAuthenticated.value) {
+        telemetryState.startPolling();
+      }
+    });
+  });
+
+  onUnmounted(() => {
+    sessionController?.abort();
+    telemetryState.stopPolling();
+  });
 </script>
 
 <template>
-  <div class="min-h-screen p-4 md:p-8 max-w-6xl mx-auto">
-    <header class="flex items-center justify-between mb-8">
-      <h1 class="text-3xl font-bold text-green-400">EcoFlow Reader</h1>
-      <div class="flex items-center gap-2">
-        <span class="relative flex h-3 w-3">
-          <span v-if="!error" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-          <span class="relative inline-flex rounded-full h-3 w-3" :class="error ? 'bg-red-500' : 'bg-green-500'"></span>
-        </span>
-        <span class="text-sm text-gray-400">{{ error ? 'Desconectado' : 'En vivo' }}</span>
+  <div class="flex min-h-screen flex-col bg-slate-900 text-slate-100">
+    <header class="border-b border-slate-800 bg-slate-950/70">
+      <div
+        class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 md:px-8"
+      >
+        <div>
+          <h1 class="text-2xl font-bold text-green-400 md:text-3xl">EcoFlow Reader</h1>
+          <p class="text-xs text-slate-300">Telemetría segura en tiempo real</p>
+        </div>
+
+        <nav
+          v-if="auth.isAuthenticated.value"
+          aria-label="Controles de sesión y telemetría"
+          class="flex flex-wrap items-center gap-3"
+        >
+          <div role="status" aria-live="polite" class="flex items-center gap-2 text-sm">
+            <span class="relative flex h-3 w-3" aria-hidden="true">
+              <span
+                v-if="!telemetryState.error.value"
+                class="absolute inline-flex h-full w-full animate-ping rounded-full bg-green-400 opacity-75 motion-reduce:animate-none"
+              ></span>
+              <span
+                class="relative inline-flex h-3 w-3 rounded-full"
+                :class="telemetryState.error.value ? 'bg-red-500' : 'bg-green-500'"
+              ></span>
+            </span>
+            <span class="text-slate-200">
+              {{ telemetryState.error.value ? 'Degradado' : 'En vivo' }}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            :disabled="telemetryState.refreshing.value"
+            class="min-h-10 cursor-pointer rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-sm font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-60"
+            @click="handleManualRefresh"
+          >
+            {{ telemetryState.refreshing.value ? 'Actualizando...' : '🔄 Refrescar' }}
+          </button>
+
+          <button
+            v-if="auth.isAdmin.value"
+            type="button"
+            class="min-h-10 cursor-pointer rounded-lg border border-amber-500/50 bg-slate-800 px-3 py-1.5 text-sm font-medium text-amber-200 hover:bg-slate-700"
+            @click="showAdminPanel = !showAdminPanel"
+          >
+            {{ showAdminPanel ? 'Ocultar diagnóstico' : 'Diagnóstico Admin' }}
+          </button>
+
+          <span
+            class="rounded-md border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200"
+          >
+            {{ auth.user.value?.username }} ({{ auth.user.value?.role }})
+          </span>
+
+          <button
+            type="button"
+            class="min-h-10 cursor-pointer rounded-lg bg-slate-700 px-3 py-1.5 text-sm font-medium text-slate-100 hover:bg-slate-600"
+            @click="void handleLogout()"
+          >
+            Cerrar sesión
+          </button>
+        </nav>
       </div>
     </header>
-    
-    <div v-if="loading && !telemetria" class="text-gray-400 flex items-center justify-center h-64">
-      <span class="animate-pulse text-lg">Conectando con la telemetría...</span>
-    </div>
-    
-    <div v-else-if="error && !telemetria" class="bg-red-900/50 text-red-200 p-4 rounded-lg border border-red-800">
-      {{ error }}
-    </div>
-    
-    <div v-else class="space-y-8">
-      <div v-for="(device, sn) in telemetria?.devices" :key="sn" class="space-y-6">
-        
-        <div class="flex items-center gap-4 border-b border-gray-700 pb-2">
-          <h2 class="text-xl font-semibold text-gray-200">Dispositivo: <span class="text-blue-400 font-mono text-lg">{{ sn }}</span></h2>
+
+    <main class="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8">
+      <div
+        v-if="!auth.authReady.value"
+        role="status"
+        aria-live="polite"
+        class="flex h-64 items-center justify-center text-slate-300"
+      >
+        Verificando sesión...
+      </div>
+
+      <LoginView
+        v-else-if="!auth.isAuthenticated.value"
+        :loading="auth.authLoading.value"
+        :error-message="auth.authError.value"
+        @submit="(u, p) => void handleLogin(u, p)"
+      />
+
+      <div v-else class="space-y-6">
+        <AdminStatusPanel v-if="auth.isAdmin.value && showAdminPanel" />
+
+        <div
+          v-if="telemetryState.error.value"
+          role="alert"
+          class="rounded-lg border border-red-700 bg-red-950/70 p-4 text-sm text-red-200"
+        >
+          <p class="font-semibold">{{ telemetryState.error.value }}</p>
+          <p
+            v-if="telemetryState.lastUpdatedAt.value"
+            class="mt-1 text-xs text-red-300 tabular-nums"
+          >
+            Mostrando última lectura válida ({{ telemetryState.lastUpdatedAt.value }}).
+          </p>
         </div>
 
-        <div v-if="device.error" class="text-red-400 bg-red-900/20 p-4 rounded-lg">
-          {{ device.error }}
+        <div
+          v-if="telemetryState.loading.value && !telemetryState.telemetry.value"
+          role="status"
+          aria-live="polite"
+          class="flex h-64 items-center justify-center text-slate-300"
+        >
+          <span class="animate-pulse text-lg motion-reduce:animate-none">
+            Conectando con la telemetría...
+          </span>
         </div>
 
-        <div v-else class="grid grid-cols-1 md:grid-cols-3 gap-6">
-          
-          <!-- Tarjeta de Batería -->
-          <div class="bg-gray-800 p-6 rounded-xl shadow-lg border border-gray-700/50 flex flex-col justify-between">
-            <div>
-              <h3 class="text-gray-400 text-sm font-medium uppercase tracking-wider mb-4">Batería</h3>
-              <div class="flex items-end gap-2 mb-2">
-                <span class="text-5xl font-bold" :class="device.battery?.level > 20 ? 'text-green-400' : 'text-red-400'">
-                  {{ device.battery?.level }}%
-                </span>
-              </div>
-              
-              <!-- Barra de progreso -->
-              <div class="w-full bg-gray-700 rounded-full h-2.5 mb-6">
-                <div class="h-2.5 rounded-full transition-all duration-500" 
-                     :class="device.battery?.level > 20 ? 'bg-green-500' : 'bg-red-500'" 
-                     :style="{ width: `${device.battery?.level}%` }">
-                </div>
-              </div>
-            </div>
-            
-            <div class="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <span class="block text-gray-500">Temperatura</span>
-                <span class="font-medium text-gray-200">{{ device.battery?.temp_c }} °C</span>
-              </div>
-              <div>
-                <span class="block text-gray-500">Salud</span>
-                <span class="font-medium text-gray-200">{{ device.battery?.health }}%</span>
-              </div>
-              <div>
-                <span class="block text-gray-500">Ciclos</span>
-                <span class="font-medium text-gray-200">{{ device.battery?.cycles }}</span>
-              </div>
-            </div>
-          </div>
+        <section
+          v-else-if="telemetryState.isEmpty.value"
+          role="status"
+          class="rounded-xl border border-slate-700 bg-slate-800 p-8 text-center"
+        >
+          <h2 class="text-lg font-semibold text-slate-100">Sin dispositivos configurados</h2>
+          <p class="mt-2 text-sm text-slate-300">
+            No se encontraron estaciones EcoFlow autorizadas en el backend.
+          </p>
+        </section>
 
-          <!-- Tarjeta de Entrada -->
-          <div class="bg-gray-800 p-6 rounded-xl shadow-lg border border-gray-700/50">
-            <h3 class="text-gray-400 text-sm font-medium uppercase tracking-wider mb-4">Entrada (Input)</h3>
-            <div class="mb-6">
-              <span class="text-4xl font-bold text-yellow-400">{{ device.power_in?.total_watts }}</span>
-              <span class="text-gray-400 ml-1">W</span>
-            </div>
-            
-            <div class="space-y-3 text-sm">
-              <div class="flex justify-between items-center">
-                <span class="text-gray-500">Red Eléctrica (AC)</span>
-                <span class="font-medium text-gray-200">{{ device.power_in?.ac_watts }} W</span>
-              </div>
-              <div class="flex justify-between items-center">
-                <span class="text-gray-500">Solar (MPPT)</span>
-                <span class="font-medium text-gray-200">{{ device.power_in?.solar_watts }} W</span>
-              </div>
-              <div v-if="device.power_in?.time_remaining_mins > 0" class="flex justify-between items-center pt-3 border-t border-gray-700">
-                <span class="text-gray-500">Tiempo de carga</span>
-                <span class="font-medium text-blue-300">
-                  {{ Math.floor(device.power_in.time_remaining_mins / 60) }}h {{ device.power_in.time_remaining_mins % 60 }}m
-                </span>
-              </div>
-            </div>
-          </div>
+        <div v-else class="space-y-6">
+          <p
+            v-if="telemetryState.lastUpdatedAt.value"
+            class="text-right text-xs text-slate-300 tabular-nums"
+          >
+            Última lectura: {{ telemetryState.lastUpdatedAt.value }}
+            <span v-if="telemetryState.telemetry.value?.cached">(caché TTL)</span>
+          </p>
 
-          <!-- Tarjeta de Salida -->
-          <div class="bg-gray-800 p-6 rounded-xl shadow-lg border border-gray-700/50">
-            <h3 class="text-gray-400 text-sm font-medium uppercase tracking-wider mb-4">Salida (Output)</h3>
-            <div class="mb-6">
-              <span class="text-4xl font-bold text-blue-400">{{ device.power_out?.total_watts }}</span>
-              <span class="text-gray-400 ml-1">W</span>
-            </div>
-            
-            <div class="space-y-3 text-sm">
-              <div class="flex justify-between items-center">
-                <span class="text-gray-500">Inversor AC</span>
-                <div class="flex items-center gap-2">
-                  <!-- Indicador visual del estado del puerto -->
-                  <span class="h-2 w-2 rounded-full" :class="device.power_out?.ac_enabled ? 'bg-green-500' : 'bg-gray-600'"></span>
-                  <span class="font-medium text-gray-200">{{ device.power_out?.ac_watts }} W</span>
-                </div>
-              </div>
-              <div class="flex justify-between items-center">
-                <span class="text-gray-500">Puertos DC / USB</span>
-                <div class="flex items-center gap-2">
-                  <span class="h-2 w-2 rounded-full" :class="device.power_out?.dc_enabled ? 'bg-green-500' : 'bg-gray-600'"></span>
-                  <span class="font-medium text-gray-200">{{ device.power_out?.total_watts - device.power_out?.ac_watts }} W</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
+          <DeviceCard
+            v-for="[sn, entry] in telemetryState.deviceEntries.value"
+            :key="sn"
+            :serial-number="sn"
+            :entry="entry"
+            @inspect="(id) => (selectedSerialNumber = id)"
+          />
         </div>
       </div>
-    </div>
+
+      <DeviceDetailModal
+        v-if="selectedSerialNumber"
+        :serial-number="selectedSerialNumber"
+        :can-force-refresh="auth.isAdmin.value"
+        @close="selectedSerialNumber = null"
+      />
+    </main>
+
+    <footer
+      class="mt-auto border-t border-slate-800 bg-slate-950/60 py-4 text-center text-xs text-slate-300"
+    >
+      EcoFlow Reader UI · Estándar QA-11X Enterprise (WCAG 2.1 AA · CSP Strict · BFF TLS)
+    </footer>
   </div>
 </template>

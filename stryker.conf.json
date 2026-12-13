@@ -1,0 +1,60 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "packageManager": "pnpm",
+  "plugins": [
+    "@stryker-mutator/vitest-runner"
+  ],
+  "reporters": [
+    "html",
+    "clear-text",
+    "progress"
+  ],
+  "testRunner": "vitest",
+  "coverageAnalysis": "perTest",
+  "incremental": false,
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    "dist-ssr",
+    ".next",
+    ".nuxt",
+    ".output",
+    ".svelte-kit",
+    ".angular",
+    ".vite",
+    ".stryker-tmp",
+    "coverage",
+    "playwright-report",
+    "lhci-reports",
+    "psi-reports",
+    "blob-report",
+    "test-results",
+    "reports",
+    "target",
+    "graphify-out",
+    ".agents"
+  ],
+  "concurrency": 4,
+  "ignoreStatic": true,
+  "thresholds": {
+    "high": 90,
+    "low": 80,
+    "break": 80
+  },
+  "mutate": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "src/**/*.js",
+    "src/**/*.jsx",
+    "src/**/*.vue",
+    "pages/**/*.{ts,tsx,vue}",
+    "components/**/*.{ts,tsx,vue}",
+    "composables/**/*.{ts,js}",
+    "server/**/*.{ts,js}",
+    "!**/*.d.ts",
+    "!src/main.ts",
+    "!src/**/*.unit.*",
+    "!src/**/*.spec.*",
+    "!src/**/*.test.*"
+  ]
+}

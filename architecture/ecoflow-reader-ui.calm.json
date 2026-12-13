@@ -1,0 +1,99 @@
+{
+  "unique-id": "ecoflow-reader-ui-architecture",
+  "name": "ecoflow-reader-ui Architecture (FINOS CALM)",
+  "description": "Enterprise QA-11X Vue 3 SPA + Nginx Unprivileged TLS/OSHP reverse proxy architecture for ecoflow-reader-ui.",
+  "nodes": [
+    {
+      "unique-id": "browser-client",
+      "node-type": "actor",
+      "name": "Authenticated Browser (viewer / admin)",
+      "description": "End-user browser running Vue 3 SPA in WCAG 2.1 AA dark mode with zero embedded secrets."
+    },
+    {
+      "unique-id": "ecoflow-reader-ui-service",
+      "node-type": "service",
+      "name": "ecoflow-reader-ui (Nginx Unprivileged TLS + Vue 3 SPA)",
+      "description": "Non-root read-only nginx-unprivileged serving dist/ on :8443 HTTPS (:8080 redirect) with OSHP/CSP strict headers, limit_req and same-origin /api/ proxy."
+    },
+    {
+      "unique-id": "ecoflow-reader-api-backend",
+      "node-type": "service",
+      "name": "ecoflow-reader-api (FastAPI BFF)",
+      "description": "Internal Docker service on ecoflow_internal (:8000) providing BFF auth, RBAC and 24-field telemetry."
+    }
+  ],
+  "relationships": [
+    {
+      "unique-id": "rel-browser-to-ui",
+      "description": "HTTPS :8443 session with HttpOnly/Secure/SameSite=Strict cookie and X-CSRF-Token header.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "browser-client"
+          },
+          "destination": {
+            "node": "ecoflow-reader-ui-service"
+          }
+        }
+      }
+    },
+    {
+      "unique-id": "rel-ui-proxy-to-api",
+      "description": "Same-origin /api/ reverse proxy over isolated Docker network ecoflow_internal.",
+      "relationship-type": {
+        "connects": {
+          "source": {
+            "node": "ecoflow-reader-ui-service"
+          },
+          "destination": {
+            "node": "ecoflow-reader-api-backend"
+          }
+        }
+      }
+    }
+  ],
+  "controls": {
+    "rule-zero-and-secrets-guard": {
+      "enabled": true,
+      "description": "Enforce Rule Zero non-root builds, .npmrc ignore-scripts=true, locked pnpm-lock.yaml, and zero VITE_* secrets (SEC-09/SEC-10).",
+      "requirements": [
+        {
+          "requirement-url": "https://owasp.org/www-project-application-security-verification-standard/",
+          "config": {
+            "control-id": "QA-11X-SEC-09-10",
+            "name": "Zero Client Secrets and Supply-Chain Integrity",
+            "description": "Verify .npmrc ignore-scripts=true, pinned image digests, .dockerignore .env*, and no API keys in JS bundle."
+          }
+        }
+      ],
+      "nodes": [
+        "ecoflow-reader-ui-service"
+      ],
+      "relationships": [
+        "rel-browser-to-ui",
+        "rel-ui-proxy-to-api"
+      ]
+    },
+    "tls-oshp-csp-edge-hardening": {
+      "enabled": true,
+      "description": "Enforce TLS :8443, HSTS, strict CSP (style-src 'self'), X-Content-Type-Options, X-Frame-Options DENY, server_tokens off, and limit_req.",
+      "requirements": [
+        {
+          "requirement-url": "https://owasp.org/www-project-secure-headers/",
+          "config": {
+            "control-id": "QA-11X-OSHP-CSP",
+            "name": "OWASP Secure Headers and Strict CSP",
+            "description": "Native HTML5 progress elements and runtime Zod validation prevent silent HTML 200 and CSP breakage."
+          }
+        }
+      ],
+      "nodes": [
+        "browser-client",
+        "ecoflow-reader-ui-service"
+      ],
+      "relationships": [
+        "rel-browser-to-ui"
+      ]
+    }
+  }
+}

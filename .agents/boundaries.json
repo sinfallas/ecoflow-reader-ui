@@ -1,0 +1,15 @@
+{
+  "rules_sets": [
+    {
+      "kind": "layers",
+      "root": "src",
+      "layers": [
+        "components",
+        "composables",
+        "services",
+        "schemas",
+        "types"
+      ]
+    }
+  ]
+}

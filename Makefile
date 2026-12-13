@@ -1,0 +1,106 @@
+.PHONY: qa-lint qa-unit qa-orphans qa-sbom qa-ci certify qa-mutation qa-perf qa-e2e qa-bdd qa-psi qa-obs qa-all build-ui clean-cache down-caches clean qa-clean
+
+# ==============================================================================
+# MAKEFILE QA VUE 3 (ESTÁNDAR CORPORATIVO 11X)
+# ==============================================================================
+
+COMPOSE_FILE ?= docker-compose.qa.yml
+SERVICE_NAME ?= qa-frontend
+E2E_SERVICE ?= ui-e2e
+PROJECT_DIR ?= $(CURDIR)
+PYTHON_QA_IMAGE = sinfallas/base-python-uv:3.15@sha256:74c174a5e7f7eaa76a37f76e299ef0262e072e2c892b15fd4b4273c6f7a6175d
+QA_UID ?= $(shell id -u)
+QA_GID ?= $(shell id -g)
+QA_OFFLINE ?= 0
+PNPM_INSTALL_CMD = if [ -f pnpm-lock.yaml ]; then case $${QA_OFFLINE:-0} in 1|true) pnpm install --frozen-lockfile --offline --silent;; *) pnpm install --frozen-lockfile --prefer-offline --silent;; esac; else case $${QA_OFFLINE:-0} in 1|true) echo QA_OFFLINE=1: pnpm-lock.yaml ausente en modo offline >&2; exit 1;; *) pnpm install --silent;; esac; fi
+export QA_UID QA_GID QA_OFFLINE
+
+build-ui:
+	@echo "🏗️ Compilando la aplicación (Vue/Vite) para entorno E2E/Producción..."
+	@mkdir -p "$(PROJECT_DIR)/dist"
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e QA_OFFLINE="$(QA_OFFLINE)" $(SERVICE_NAME) bash -euo pipefail -c '$(PNPM_INSTALL_CMD) && pnpm --silent run build'
+
+qa-lint:
+	@echo "🔍 [11X] Ejecutando Auditoría de CVEs, Linter, Types y Formateo (Vue/TS)..."
+	@[ ! -x ./scripts/verificar-secretos.sh ] || ./scripts/verificar-secretos.sh
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e QA_OFFLINE="$(QA_OFFLINE)" $(SERVICE_NAME) bash -euo pipefail -c '$(PNPM_INSTALL_CMD) && case $${QA_OFFLINE:-0} in 1|true) true;; *) pnpm run audit:deps;; esac && pnpm run type-check && pnpm run format:check && pnpm lint'
+
+qa-unit:
+	@echo "🧪 [11X] Ejecutando Pruebas Unitarias Aisladas (Vitest >= 95%)..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e QA_OFFLINE="$(QA_OFFLINE)" $(SERVICE_NAME) bash -euo pipefail -c '$(PNPM_INSTALL_CMD) && pnpm run test:coverage'
+
+qa-orphans:
+	@echo "🧩 [11X] Verificando cero componentes UI huérfanos en Docker (Rule Zero)..."
+	@if [ -f .agents/scripts/verify_zero_orphan_vue_components.py ]; then \
+		docker run --rm --restart=no --network none --cap-drop=ALL --cpus=1.0 --memory=512m --pids-limit=128 --security-opt=no-new-privileges:true -u "$(QA_UID):$(QA_GID)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -v "$(PROJECT_DIR):/app:ro" -w /app $(PYTHON_QA_IMAGE) python3 .agents/scripts/verify_zero_orphan_vue_components.py; \
+	else \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" $(SERVICE_NAME) node -e "const fs=require('fs'),p=require('path');const walk=d=>fs.existsSync(d)?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(p.join(d,e.name)):[p.join(d,e.name)]):[];const tests=['src','tests','test','app'].flatMap(walk).filter(f=>/\.(unit|spec|test)\.(ts|tsx|js|jsx|vue|svelte)$$/.test(f));const testBody=tests.map(f=>fs.readFileSync(f,'utf8')).join('\n');const skip=/^(index|layout|default|error|app|main)\./i;const comps=['src/components','src/views','src/pages','src/routes','components','pages','app/components','app/pages'].flatMap(walk).filter(f=>/\.(vue|svelte)$$/.test(f)&&!f.includes('/layouts/')&&!/\.(unit|spec|test)\./.test(f)&&!skip.test(p.basename(f)));const m=comps.filter(c=>{const b=p.basename(c,p.extname(c));return !tests.some(t=>p.basename(t).startsWith(b+'.'))&&!new RegExp('\\\\b'+b.replace(/[.*+?^$${}()|[\]\\\\]/g,'\\\\$$&')+'\\\\b').test(testBody);});if(m.length){console.error('Componentes huerfanos:',m);process.exit(1)}"; \
+	fi
+
+qa-mutation:
+	@echo "👽 [11X] Ejecutando Pruebas de Mutación Frontend (Stryker)..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e QA_OFFLINE="$(QA_OFFLINE)" $(SERVICE_NAME) bash -euo pipefail -c 'mkdir -p /tmp/qa-bin && printf "#!/bin/sh\nexit 0\n" >/tmp/qa-bin/ps && chmod +x /tmp/qa-bin/ps && $(PNPM_INSTALL_CMD) && PATH="/tmp/qa-bin:$$PATH" pnpm run mutate'
+
+qa-perf: build-ui
+	@echo "⚡ [11X] Ejecutando Auditoría de Rendimiento (Lighthouse CI)..."
+	@bash -c 'trap "docker compose --project-directory \"$(PROJECT_DIR)\" -f \"$(COMPOSE_FILE)\" --profile \"*\" down --remove-orphans >/dev/null 2>&1 || docker compose --project-directory \"$(PROJECT_DIR)\" -f \"$(COMPOSE_FILE)\" down --remove-orphans >/dev/null 2>&1 || true" EXIT; \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" up -d --wait --wait-timeout 60 ui-prod && \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e HOME=/tmp -e QA_OFFLINE="$(QA_OFFLINE)" $(E2E_SERVICE) bash -c "export CHROME_PATH=\$$(ls -d /ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | head -n 1) && if [ -x ./node_modules/.bin/lhci ]; then ./node_modules/.bin/lhci autorun --config=lighthouserc.cjs; elif command -v pnpm >/dev/null 2>&1; then $(PNPM_INSTALL_CMD) && pnpm run test:perf; else case \$${QA_OFFLINE:-0} in 1|true) corepack pnpm install --frozen-lockfile --offline --silent;; *) corepack pnpm install --frozen-lockfile --prefer-offline --silent;; esac && corepack pnpm run test:perf; fi"'
+
+qa-e2e: build-ui
+	@echo "🎭 [11X] Ejecutando Screenplay E2E Real (ui-prod + ecoflow_api viva) y WCAG 2.1 AA..."
+	@bash -c 'trap "docker compose --project-directory \"$(PROJECT_DIR)\" -f \"$(COMPOSE_FILE)\" --profile \"*\" down --remove-orphans >/dev/null 2>&1 || docker compose --project-directory \"$(PROJECT_DIR)\" -f \"$(COMPOSE_FILE)\" down --remove-orphans >/dev/null 2>&1 || true" EXIT; \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" --profile e2e-api up -d --wait --wait-timeout 90 ecoflow_api ui-prod && \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e HOME=/tmp -e QA_OFFLINE="$(QA_OFFLINE)" $(E2E_SERVICE) bash -c "if [ -x ./node_modules/.bin/playwright ]; then ./node_modules/.bin/playwright test; elif command -v pnpm >/dev/null 2>&1; then $(PNPM_INSTALL_CMD) && pnpm exec playwright test; else case \$${QA_OFFLINE:-0} in 1|true) corepack pnpm install --frozen-lockfile --offline --silent;; *) corepack pnpm install --frozen-lockfile --prefer-offline --silent;; esac && corepack pnpm exec playwright test; fi"'
+
+qa-bdd: build-ui
+	@echo "📚 [11X] Ejecutando Pruebas de Aceptación BDD (Karate Contratos HTTP/OSHP/SSG sobre Nginx)..."
+	@mkdir -p "$(PROJECT_DIR)/target/karate-reports"
+	@bash -c 'trap "docker compose --project-directory \"$(PROJECT_DIR)\" -f \"$(COMPOSE_FILE)\" --profile \"*\" down --remove-orphans >/dev/null 2>&1 || docker compose --project-directory \"$(PROJECT_DIR)\" -f \"$(COMPOSE_FILE)\" down --remove-orphans >/dev/null 2>&1 || true" EXIT; \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" up -d --wait --wait-timeout 60 ui-prod && \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e QA_OFFLINE="$(QA_OFFLINE)" karatelabs sh -c "rm -rf /app/target/karate-reports/* 2>/dev/null || true; case \"\$${QA_OFFLINE:-0}\" in 1|true) exec mvn -B -o test;; *) exec mvn -B test;; esac"'
+
+qa-sbom:
+	@echo "📦 [11X] Generando SBOM CycloneDX 1.6 Frontend (Vue 3)..."
+	@mkdir -p "$(PROJECT_DIR)/reports"
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" run --rm -T -u "$(QA_UID):$(QA_GID)" -e QA_OFFLINE="$(QA_OFFLINE)" $(SERVICE_NAME) bash -euo pipefail -c '$(PNPM_INSTALL_CMD) && pnpm run qa:sbom'
+
+qa-psi:
+	@echo "🌐 [11X] Ejecutando Auditoría Post-Deploy en Google PageSpeed Insights (Modo Dual)..."
+	@target_url="$${PSI_URL:-$(URL)}"; \
+	if [ -z "$$target_url" ]; then \
+		echo "⚠️ [SKIPPED] Define URL=https://tu-dominio.com (o PSI_URL) para auditar PageSpeed Insights."; \
+		exit 0; \
+	fi; \
+	if [ ! -f .agents/scripts/audit_pagespeed_insights.py ]; then \
+		echo "⚠️ [SKIPPED] No se encontró .agents/scripts/audit_pagespeed_insights.py."; \
+		exit 0; \
+	fi; \
+	mkdir -p "$(PROJECT_DIR)/psi-reports"; \
+	docker run --rm --restart=no --cap-drop=ALL --cpus=1.0 --memory=512m --pids-limit=128 --security-opt=no-new-privileges:true -u "$(QA_UID):$(QA_GID)" -e HOME=/tmp -e PYTHONDONTWRITEBYTECODE=1 -e PAGESPEED_API_KEY -e PSI_URL="$$target_url" -v "$(PROJECT_DIR):/app" -w /app $(PYTHON_QA_IMAGE) python3 .agents/scripts/audit_pagespeed_insights.py --url "$$target_url" --strategy "$(or $(STRATEGY),both)" --min-performance "$(or $(MIN_PERF),0.90)" --output "$(or $(PSI_OUTPUT),psi-reports/psi-report.json)"
+
+qa-obs: build-ui
+	@echo "📊 Levantando Stack de Observabilidad Frontend..."
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" --profile observability up -d --wait --wait-timeout 60 prometheus nginx-exporter
+
+qa-ci: qa-lint qa-orphans qa-unit
+	@echo "✅ [11X] Paridad Pre-Push 1:1 con CI (lint + orphans + unit) certificada."
+
+certify:
+	@if [ -x ./.agents/scripts/certify_task_completion.sh ]; then ./.agents/scripts/certify_task_completion.sh; else echo "⚠️ [SKIPPED] certify_task_completion.sh no instalado."; fi
+
+qa-all: qa-lint qa-orphans qa-unit qa-mutation qa-perf qa-e2e qa-bdd
+	@echo "✅ Pipeline QA Frontend (Vue 3 11X) completado exitosamente."
+
+clean-cache:
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" --profile "*" down --remove-orphans >/dev/null 2>&1 || \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" down --remove-orphans >/dev/null 2>&1 || true
+
+down-caches:
+	@docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" --profile "*" down -v --remove-orphans >/dev/null 2>&1 || \
+		docker compose --project-directory "$(PROJECT_DIR)" -f "$(COMPOSE_FILE)" down -v --remove-orphans >/dev/null 2>&1 || true
+
+clean: clean-cache
+	@./scripts/limpieza.sh
+
+qa-clean: clean

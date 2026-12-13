@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
+import pluginVue from 'eslint-plugin-vue';
+import vueParser from 'vue-eslint-parser';
+import sonarjs from 'eslint-plugin-sonarjs';
+import security from 'eslint-plugin-security';
+import eslintConfigPrettier from 'eslint-config-prettier';
+import globals from 'globals';
+
+export default tseslint.config(
+  {
+    ignores: [
+      'dist/**',
+      'dist-ssr/**',
+      '.next/**',
+      '.nuxt/**',
+      '.output/**',
+      '.svelte-kit/**',
+      '.angular/**',
+      '.vite/**',
+      '.vite-ssg-temp/**',
+      'coverage/**',
+      '.stryker-tmp/**',
+      'playwright-report/**',
+      'lhci-reports/**',
+      'reports/**',
+      'test-results/**',
+      'blob-report/**',
+      'psi-reports/**',
+      'target/**',
+      'graphify-out/**',
+      'docs/**',
+      '**/*.md',
+      '*.config.*',
+      'lighthouserc.cjs',
+    ],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.recommendedTypeChecked,
+  ...pluginVue.configs['flat/recommended'],
+  sonarjs.configs.recommended,
+  security.configs.recommended,
+  {
+    files: ['**/*.{ts,tsx,vue}'],
+    languageOptions: {
+      globals: globals.browser,
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+        extraFileExtensions: ['.vue'],
+      },
+    },
+    rules: {
+      'vue/multi-word-component-names': 'off',
+      'security/detect-object-injection': 'error',
+      'security/detect-non-literal-regexp': 'error',
+      'sonarjs/cognitive-complexity': ['error', 15],
+      'sonarjs/no-duplicate-string': 'error',
+      'sonarjs/no-identical-functions': 'error',
+      'complexity': ['error', 5],
+      'max-params': ['error', 4],
+      'max-depth': ['error', 3],
+      '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+    },
+  },
+  {
+    files: ['**/*.vue'],
+    languageOptions: {
+      globals: globals.browser,
+      parser: vueParser,
+      parserOptions: {
+        parser: tseslint.parser,
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+        extraFileExtensions: ['.vue'],
+      },
+    },
+    rules: {
+      'no-undef': 'off',
+    },
+  },
+  {
+    files: ['**/*.{js,mjs,cjs}'],
+    ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    files: [
+      'tests/**/*',
+      'test/**/*',
+      'e2e/**/*',
+      '**/*.test.*',
+      '**/*.spec.*',
+      '**/*.unit.*',
+      '**/*.e2e.*',
+    ],
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+        ...globals.node,
+      },
+    },
+    rules: {
+      'sonarjs/no-duplicate-string': 'off',
+      'security/detect-object-injection': 'off',
+      'max-params': 'off',
+      '@typescript-eslint/unbound-method': 'off',
+    },
+  },
+  eslintConfigPrettier
+);

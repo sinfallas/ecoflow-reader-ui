@@ -1,71 +1,43 @@
 # EcoFlow Reader UI
 
-Panel de telemetría web moderno y responsivo para monitorear estaciones de energía EcoFlow en tiempo real. Este frontend se comunica con la API para visualizar el estado de la batería, flujos de entrada (AC/Solar) y consumos de salida.
+Panel de telemetría web Enterprise construido con **Vue 3 (Composition API)**, **TypeScript estricto**, **Tailwind CSS v4**, **Zod** y **Nginx Unprivileged TLS** bajo el estándar **QA-11X (Tier `enterprise`)**.
 
-Construido con **Vue 3 (Composition API)**, **TypeScript**, **Tailwind CSS v4** y empaquetado con **Vite**.
+## Características Principales
 
-## Arquitectura
+- **Autenticación BFF Same-Origin sin Secretos en Cliente:**
+  - Consume `/api/v1/*` mediante proxy inverso en Nginx (`withCredentials: true`, cero credenciales ni tokens en `VITE_*`).
+  - Flujo de sesión completo con `LoginView` (`POST /api/v1/auth/login`), verificación de sesión (`GET /api/v1/auth/me`) y cierre protegido con `X-CSRF-Token` (`POST /api/v1/auth/logout`).
+  - RBAC en interfaz: oculta `AdminStatusPanel` y `?refresh=true` para el rol `viewer`, y los habilita para `admin`.
+- **Telemetría Resiliente de 24 Campos:**
+  - `DeviceCard` con resumen de 12 métricas clave, `<progress>` nativo compatible con CSP estricta (`style-src 'self'`, cero estilos en línea), `tabular-nums`, cálculos acotados (`Math.max(0, total - ac)`) y alertas de estado.
+  - `DeviceDetailModal` accesible (`role="dialog"`, `aria-modal="true"`, cierre por `Escape`) que consume `GET /api/v1/devices/{sn}` y presenta los 24 campos normalizados (`BatteryData`, `PowerInData`, `PowerOutData`).
+  - Polling seguro cada `10s` con protección `inFlight`, `AbortController`, botón manual `[ 🔄 Refrescar ]`, estado vacío explícito y modo degradado *stale-while-error* validado con Zod + NFKC y verificación estricta de `Content-Type: application/json`.
+- **Accesibilidad WCAG 2.1 AA y Seguridad Nginx TLS:**
+  - Tema oscuro con contraste `>= 4.5:1`, `<html lang="es">`, layout `min-h-screen flex flex-col` con `<main class="flex-1">` y `<footer>` in-flow (0 solapamientos y 0 overflow en `375x667`, `768x1024`, `1440x900`).
+  - `nginxinc/nginx-unprivileged` (`UID 101`, `read_only: true`, `cap_drop: [ALL]`) con terminación TLS `:8443` + redirección `:8080`, `server_tokens off`, cabeceras OWASP OSHP completas, CSP `style-src 'self'`, `limit_req` y `Cache-Control: no-store` en `index.html`.
 
-El proyecto utiliza Docker Compose con tres entornos aislados según su propósito:
-1. **Desarrollo (`ui-dev`)**: Utiliza un contenedor de Node para ofrecer *Hot-Module Replacement* (HMR) a través del puerto 5173. Servidor de ejecución continua.
-2. **Producción (`ui-prod`)**: Utiliza un *Multi-stage build* que compila los archivos estáticos y los sirve mediante un servidor **Nginx** ultraligero en el puerto 80. Servidor de ejecución continua.
-3. **Pruebas (`ui-e2e`)**: Contenedor efímero dedicado a la ejecución de Playwright para pruebas de Regresión Visual y End-to-End. Solo se invoca bajo demanda.
+## Despliegue en Producción (Perfil B TLS)
 
-## Requisitos Previos
-
-* Docker y Docker Compose instalados.
-* La API backend de EcoFlow Reader corriendo y con los orígenes CORS configurados adecuadamente.
-
-## Configuración Inicial
-
-1. Clona este repositorio.
-2. Copia la plantilla de variables de entorno:
+1. **Crea la red interna compartida con `ecoflow-reader-api`:**
+   ```bash
+   docker network create ecoflow_internal
+   ```
+2. **Prepara el entorno y los certificados TLS en `./certs/` (`tls.crt` y `tls.key`):**
    ```bash
    cp .env.example .env
+   chmod 0600 .env
    ```
-3. Edita el archivo `.env` y asegúrate de que la URL apunte a tu API local:
-   ```env
-   VITE_API_URL=http://localhost:8000/api/v1
+3. **Levanta el servicio endurecido de producción:**
+   ```bash
+   docker compose up -d --build ui-prod
    ```
+   Accede mediante `https://localhost:8443` (puerto `:8080` redirige automáticamente a HTTPS).
 
-### Desarrollo sin Hardware (Modo Simulado)
-Si vas a trabajar en la interfaz gráfica pero no posees una estación EcoFlow física, la API cuenta con un modo de simulación. En el repositorio del backend (`ecoflow-reader-api`), asegúrate de tener `MOCK_MODE=true` en su archivo `.env`. El frontend consumirá estos datos estáticos perfectamente.
+## Calidad, Pruebas y Mantenimiento
 
-## Despliegue y Flujo de Trabajo
-
-### 1. Entorno de Desarrollo
-Para programar y realizar cambios en el código visualizando los resultados en tiempo real:
-
-```bash
-docker compose up -d ui-dev
-```
-Accede al panel desde tu navegador en: `http://localhost:5173`
-
-### 2. Entorno de Producción
-Para compilar la aplicación final, minificar el código y servirlo de forma nativa con Nginx:
-
-```bash
-docker compose up -d --build ui-prod
-```
-Accede al panel de producción directamente en: `http://localhost`
-
-### 3. Entorno de Pruebas (E2E)
-A diferencia de los entornos anteriores, el entorno de pruebas no se deja "encendido" en segundo plano. Se lanza como un proceso temporal que evalúa la interfaz de producción y luego se apaga automáticamente. 
-
-Con el entorno de **producción** encendido y la **API en modo simulado**, ejecuta:
-```bash
-docker compose run --rm ui-e2e bash -c "npm install && npx -y playwright test"
-```
-*(Para más detalles sobre las pruebas visuales y la validación de TypeScript, lee `TESTING.md`)*.
-
-## Limpieza del Sistema
-
-Si necesitas purgar cachés de Vite, módulos de Node locales, reportes temporales de las pruebas de Playwright y limpiar las redes de Docker, ejecuta el script de mantenimiento incluido (requiere permisos de root):
-
-```bash
-sudo ./limpieza.sh
-```
+- Consulta [TESTING.md](TESTING.md), [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) y la especificación SDD en [docs/specs/features/enterprise-hardening-ui-bff.spec.md](docs/specs/features/enterprise-hardening-ui-bff.spec.md).
+- Limpieza de cachés locales sin `sudo`: `./scripts/limpieza.sh`.
 
 ## Licencia
 
-Este proyecto está bajo la Licencia MIT - ver el archivo [LICENSE](LICENSE) para más detalles.
+Distribuido bajo licencia [MIT](LICENSE).

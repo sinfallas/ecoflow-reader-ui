@@ -1,0 +1,4 @@
+# Default code owners for ecoflow-reader-ui
+* @sinfallas
+/.agents/ @sinfallas
+/.github/ @sinfallas
