@@ -17,40 +17,40 @@ export const authUserSchema = z
 
 export const batteryDataSchema = z
   .object({
-    level: z.number().finite().min(0).max(100),
-    target_level: z.number().finite().min(0).max(100),
-    cycles: z.number().finite().min(0),
-    health: z.number().finite().min(0).max(100),
-    temp_c: z.number().finite(),
-    remain_cap_mah: z.number().finite().min(0),
-    full_cap_mah: z.number().finite().min(0),
-    voltage_mv: z.number().finite().min(0),
+    level: z.number().min(0).max(100),
+    target_level: z.number().min(0).max(100),
+    cycles: z.number().min(0),
+    health: z.number().min(0).max(100),
+    temp_c: z.number(),
+    remain_cap_mah: z.number().min(0),
+    full_cap_mah: z.number().min(0),
+    voltage_mv: z.number().min(0),
   })
   .strict();
 
 export const powerInDataSchema = z
   .object({
-    total_watts: z.number().finite().min(0),
-    solar_watts: z.number().finite().min(0),
-    ac_watts: z.number().finite().min(0),
-    time_remaining_mins: z.number().finite().min(0),
-    ac_in_voltage: z.number().finite().min(0),
-    ac_in_freq: z.number().finite().min(0),
+    total_watts: z.number().min(0),
+    solar_watts: z.number().min(0),
+    ac_watts: z.number().min(0),
+    time_remaining_mins: z.number().min(0),
+    ac_in_voltage: z.number().min(0),
+    ac_in_freq: z.number().min(0),
   })
   .strict();
 
 export const powerOutDataSchema = z
   .object({
-    total_watts: z.number().finite().min(0),
-    time_remaining_mins: z.number().finite(),
+    total_watts: z.number().min(0),
+    time_remaining_mins: z.number(),
     ac_enabled: z.boolean(),
     dc_enabled: z.boolean(),
-    ac_watts: z.number().finite().min(0),
-    dc_car_watts: z.number().finite().min(0),
-    usb_c_1_watts: z.number().finite().min(0),
-    usb_c_2_watts: z.number().finite().min(0),
-    usb_a_1_watts: z.number().finite().min(0),
-    usb_a_2_watts: z.number().finite().min(0),
+    ac_watts: z.number().min(0),
+    dc_car_watts: z.number().min(0),
+    usb_c_1_watts: z.number().min(0),
+    usb_c_2_watts: z.number().min(0),
+    usb_a_1_watts: z.number().min(0),
+    usb_a_2_watts: z.number().min(0),
   })
   .strict();
 
@@ -87,12 +87,12 @@ export const adminStatusSchema = z
   .object({
     app_env: nfkcNonEmpty,
     mock_mode: z.boolean(),
-    configured_devices_count: z.number().finite().min(0),
-    cache_ttl_seconds: z.number().finite().min(0),
-    cache_entries: z.number().finite().min(0),
-    cache_hits: z.number().finite().min(0),
-    cache_misses: z.number().finite().min(0),
-    upstream_errors: z.number().finite().min(0),
-    revoked_sessions: z.number().finite().min(0),
+    configured_devices_count: z.number().min(0),
+    cache_ttl_seconds: z.number().min(0),
+    cache_entries: z.number().min(0),
+    cache_hits: z.number().min(0),
+    cache_misses: z.number().min(0),
+    upstream_errors: z.number().min(0),
+    revoked_sessions: z.number().min(0),
   })
   .strict() satisfies z.ZodType<AdminStatus>;

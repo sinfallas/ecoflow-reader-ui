@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Multi-stage hardened production Dockerfile (QA-11X / Non-Root / Locked pnpm-lock.yaml)
 
-FROM sinfallas/base-node-ionic:26@sha256:4d5e0875682fc64f5063940093a24c422968662fe79a4555fb42fd4ecf1686a4 AS builder
+FROM sinfallas/base-node-ionic:26@sha256:3349056a95914ff0d8ea2373ef21f9519d2350c5fbf14cbc99b5b87b1904ccf9 AS builder
 
 WORKDIR /app
 ARG VITE_API_URL=/api/v1
